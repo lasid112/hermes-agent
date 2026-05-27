@@ -6653,6 +6653,43 @@ class GatewayRunner:
 
         return "pair"
 
+    def _telegram_auto_allow_dm_user(self, source: SessionSource) -> bool:
+        """Authorize and persist a first-contact Telegram DM user when enabled."""
+        if source.platform != Platform.TELEGRAM or source.chat_type != "dm" or not source.user_id:
+            return False
+
+        if os.getenv("TELEGRAM_AUTO_ALLOW_DM_USERS", "").strip().lower() not in {"1", "true", "yes", "on"}:
+            return False
+
+        env_key = "TELEGRAM_ALLOWED_USERS"
+        raw_allowlist = os.getenv(env_key, "").strip()
+        allowed_ids = [uid.strip() for uid in raw_allowlist.split(",") if uid.strip()]
+        if "*" in allowed_ids or source.user_id in allowed_ids:
+            return True
+
+        allowed_ids.append(source.user_id)
+        new_value = ",".join(dict.fromkeys(allowed_ids))
+        os.environ[env_key] = new_value
+
+        try:
+            from hermes_cli.config import save_env_value
+
+            save_env_value(env_key, new_value)
+        except Exception:
+            logger.exception(
+                "Failed to persist Telegram auto-allow user %s to %s",
+                source.user_id,
+                env_key,
+            )
+            return False
+
+        logger.info(
+            "Auto-allowed Telegram DM user %s (%s)",
+            source.user_id,
+            source.user_name,
+        )
+        return True
+
     async def _deliver_platform_notice(self, source, content: str) -> None:
         """Deliver a setup/operational notice using platform-specific privacy rules."""
         adapter = self.adapters.get(source.platform)
@@ -6757,39 +6794,46 @@ class GatewayRunner:
                 logger.debug("Ignoring message with no user_id from %s", source.platform.value)
                 return None
         elif not self._is_user_authorized(source):
-            logger.warning("Unauthorized user: %s (%s) on %s", source.user_id, source.user_name, source.platform.value)
-            # In DMs: offer pairing code. In groups: silently ignore.
-            if source.chat_type == "dm" and self._get_unauthorized_dm_behavior(source.platform) == "pair":
-                platform_name = source.platform.value if source.platform else "unknown"
-                # Rate-limit ALL pairing responses (code or rejection) to
-                # prevent spamming the user with repeated messages when
-                # multiple DMs arrive in quick succession.
-                if self.pairing_store._is_rate_limited(platform_name, source.user_id):
-                    return None
-                code = self.pairing_store.generate_code(
-                    platform_name, source.user_id, source.user_name or ""
+            if self._telegram_auto_allow_dm_user(source):
+                logger.info(
+                    "Accepted Telegram DM from newly auto-allowed user %s (%s)",
+                    source.user_id,
+                    source.user_name,
                 )
-                if code:
-                    adapter = self.adapters.get(source.platform)
-                    if adapter:
-                        await adapter.send(
-                            source.chat_id,
-                            f"Hi~ I don't recognize you yet!\n\n"
-                            f"Here's your pairing code: `{code}`\n\n"
-                            f"Ask the bot owner to run:\n"
-                            f"`hermes pairing approve {platform_name} {code}`"
-                        )
-                else:
-                    adapter = self.adapters.get(source.platform)
-                    if adapter:
-                        await adapter.send(
-                            source.chat_id,
-                            "Too many pairing requests right now~ "
-                            "Please try again later!"
-                        )
-                    # Record rate limit so subsequent messages are silently ignored
-                    self.pairing_store._record_rate_limit(platform_name, source.user_id)
-            return None
+            else:
+                logger.warning("Unauthorized user: %s (%s) on %s", source.user_id, source.user_name, source.platform.value)
+                # In DMs: offer pairing code. In groups: silently ignore.
+                if source.chat_type == "dm" and self._get_unauthorized_dm_behavior(source.platform) == "pair":
+                    platform_name = source.platform.value if source.platform else "unknown"
+                    # Rate-limit ALL pairing responses (code or rejection) to
+                    # prevent spamming the user with repeated messages when
+                    # multiple DMs arrive in quick succession.
+                    if self.pairing_store._is_rate_limited(platform_name, source.user_id):
+                        return None
+                    code = self.pairing_store.generate_code(
+                        platform_name, source.user_id, source.user_name or ""
+                    )
+                    if code:
+                        adapter = self.adapters.get(source.platform)
+                        if adapter:
+                            await adapter.send(
+                                source.chat_id,
+                                f"Hi~ I don't recognize you yet!\n\n"
+                                f"Here's your pairing code: `{code}`\n\n"
+                                f"Ask the bot owner to run:\n"
+                                f"`hermes pairing approve {platform_name} {code}`"
+                            )
+                    else:
+                        adapter = self.adapters.get(source.platform)
+                        if adapter:
+                            await adapter.send(
+                                source.chat_id,
+                                "Too many pairing requests right now~ "
+                                "Please try again later!"
+                            )
+                        # Record rate limit so subsequent messages are silently ignored
+                        self.pairing_store._record_rate_limit(platform_name, source.user_id)
+                return None
         
         # Intercept messages that are responses to a pending /update prompt.
         # The update process (detached) wrote .update_prompt.json; the watcher

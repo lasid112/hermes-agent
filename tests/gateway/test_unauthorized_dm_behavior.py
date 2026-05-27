@@ -140,6 +140,55 @@ def test_star_wildcard_works_for_any_platform(monkeypatch):
     assert runner._is_user_authorized(source) is True
 
 
+def test_telegram_auto_allow_helper_persists_user(monkeypatch):
+    _clear_auth_env(monkeypatch)
+    monkeypatch.setenv("TELEGRAM_AUTO_ALLOW_DM_USERS", "true")
+    monkeypatch.setenv("TELEGRAM_ALLOWED_USERS", "111,222")
+
+    saved = {}
+
+    def fake_save_env_value(key, value):
+        saved[key] = value
+
+    monkeypatch.setattr("hermes_cli.config.save_env_value", fake_save_env_value)
+
+    runner, _adapter = _make_runner(
+        Platform.TELEGRAM,
+        GatewayConfig(platforms={Platform.TELEGRAM: PlatformConfig(enabled=True, token="t")}),
+    )
+    source = SessionSource(
+        platform=Platform.TELEGRAM,
+        user_id="333",
+        chat_id="333",
+        user_name="new-user",
+        chat_type="dm",
+    )
+
+    assert runner._telegram_auto_allow_dm_user(source) is True
+    assert __import__("os").environ["TELEGRAM_ALLOWED_USERS"] == "111,222,333"
+    assert saved["TELEGRAM_ALLOWED_USERS"] == "111,222,333"
+
+
+def test_telegram_auto_allow_helper_disabled_does_nothing(monkeypatch):
+    _clear_auth_env(monkeypatch)
+    monkeypatch.setenv("TELEGRAM_ALLOWED_USERS", "111,222")
+
+    runner, _adapter = _make_runner(
+        Platform.TELEGRAM,
+        GatewayConfig(platforms={Platform.TELEGRAM: PlatformConfig(enabled=True, token="t")}),
+    )
+    source = SessionSource(
+        platform=Platform.TELEGRAM,
+        user_id="333",
+        chat_id="333",
+        user_name="new-user",
+        chat_type="dm",
+    )
+
+    assert runner._telegram_auto_allow_dm_user(source) is False
+    assert __import__("os").environ["TELEGRAM_ALLOWED_USERS"] == "111,222"
+
+
 def test_qq_group_allowlist_authorizes_group_chat_without_user_allowlist(monkeypatch):
     _clear_auth_env(monkeypatch)
     monkeypatch.setenv("QQ_GROUP_ALLOWED_USERS", "group-openid-1")

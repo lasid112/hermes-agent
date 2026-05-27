@@ -1005,6 +1005,9 @@ def load_gateway_config() -> GatewayConfig:
                     if isinstance(allowed_users, list):
                         allowed_users = ",".join(str(v) for v in allowed_users)
                     os.environ["TELEGRAM_ALLOWED_USERS"] = str(allowed_users)
+                auto_allow_dm_users = telegram_cfg.get("auto_allow_dm_users")
+                if auto_allow_dm_users is not None and not os.getenv("TELEGRAM_AUTO_ALLOW_DM_USERS"):
+                    os.environ["TELEGRAM_AUTO_ALLOW_DM_USERS"] = str(auto_allow_dm_users).lower()
                 group_allowed_users = telegram_cfg.get("group_allow_from")
                 if group_allowed_users is not None and not os.getenv("TELEGRAM_GROUP_ALLOWED_USERS"):
                     if isinstance(group_allowed_users, list):

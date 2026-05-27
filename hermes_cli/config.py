@@ -2617,6 +2617,12 @@ OPTIONAL_ENV_VARS = {
         "password": False,
         "category": "messaging",
     },
+    "TELEGRAM_AUTO_ALLOW_DM_USERS": {
+        "description": "Automatically append first-contact Telegram DM user IDs to TELEGRAM_ALLOWED_USERS",
+        "prompt": "Auto-allow first Telegram DM users? (true/false)",
+        "password": False,
+        "category": "messaging",
+    },
     "TELEGRAM_PROXY": {
         "description": "Proxy URL for Telegram connections (overrides HTTPS_PROXY). Supports http://, https://, socks5://",
         "prompt": "Telegram proxy URL (optional)",

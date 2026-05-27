@@ -740,6 +740,24 @@ def test_config_env_overrides_telegram_user_allowlists(monkeypatch, tmp_path):
     assert __import__("os").environ["TELEGRAM_GROUP_ALLOWED_USERS"] == "888"
 
 
+def test_config_bridges_telegram_auto_allow_dm_users(monkeypatch, tmp_path):
+    hermes_home = tmp_path / ".hermes"
+    hermes_home.mkdir()
+    (hermes_home / "config.yaml").write_text(
+        "telegram:\n"
+        "  auto_allow_dm_users: true\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("HERMES_HOME", str(hermes_home))
+    monkeypatch.delenv("TELEGRAM_AUTO_ALLOW_DM_USERS", raising=False)
+
+    config = load_gateway_config()
+
+    assert config is not None
+    assert __import__("os").environ["TELEGRAM_AUTO_ALLOW_DM_USERS"] == "true"
+
+
 def test_dm_allow_from_is_enforced_by_gateway_authorization_not_trigger_gate():
     adapter = _make_adapter(allow_from=["111", "222"])
 
